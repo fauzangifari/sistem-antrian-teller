@@ -1,0 +1,51 @@
+import { ActorRole, UserRole } from "@prisma/client";
+import { NextResponse } from "next/server";
+
+import { requireUser } from "@/lib/api/auth";
+import { forbidden, invalidPayload, unauthorized } from "@/lib/api/responses";
+import { queueErrorResponse } from "@/lib/api/queue";
+import { prisma } from "@/lib/prisma";
+import { skipQueueTicket } from "@/lib/queue/engine";
+
+type SkipPayload = {
+  ticketId?: unknown;
+  counterId?: unknown;
+};
+
+export async function POST(request: Request) {
+  const auth = await requireUser([UserRole.STAFF, UserRole.ADMIN]);
+
+  if (auth.status === "unauthorized") return unauthorized();
+  if (auth.status === "forbidden") return forbidden();
+
+  try {
+    const payload = (await request.json()) as SkipPayload;
+    const ticketId = typeof payload.ticketId === "string" ? payload.ticketId : "";
+    const counterId =
+      typeof payload.counterId === "string" && payload.counterId
+        ? payload.counterId
+        : auth.user.counterId;
+
+    if (!ticketId || !counterId) {
+      return invalidPayload("ticketId dan counterId wajib diisi.");
+    }
+
+    if (auth.user.role === UserRole.STAFF && auth.user.counterId !== counterId) {
+      return forbidden();
+    }
+
+    const ticket = await skipQueueTicket(ticketId, counterId);
+
+    await prisma.auditLog.create({
+      data: {
+        actorRole: auth.user.role === UserRole.ADMIN ? ActorRole.ADMIN : ActorRole.STAFF,
+        action: "ticket.skipped",
+        payload: { actorId: auth.user.id, counterId, ticketId },
+      },
+    });
+
+    return NextResponse.json({ ticketId: ticket.id, status: ticket.status });
+  } catch (error) {
+    return queueErrorResponse(error);
+  }
+}

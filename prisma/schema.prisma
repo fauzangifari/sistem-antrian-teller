@@ -1,0 +1,141 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ServiceTypeCode {
+  TELLER
+  CS
+}
+
+enum TicketStatus {
+  WAITING
+  CALLED
+  SERVING
+  DONE
+  SKIPPED
+}
+
+enum UserRole {
+  STAFF
+  ADMIN
+}
+
+enum ActorRole {
+  PUBLIC
+  STAFF
+  ADMIN
+  SYSTEM
+}
+
+model ServiceType {
+  id             String          @id @default(uuid())
+  code           ServiceTypeCode @unique
+  name           String
+  isActive       Boolean         @default(true) @map("is_active")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  counters       Counter[]
+  dailySequences DailySequence[]
+  queueTickets   QueueTicket[]
+
+  @@map("service_types")
+}
+
+model Counter {
+  id              String        @id @default(uuid())
+  code            String        @unique
+  name            String
+  serviceTypeId   String        @map("service_type_id")
+  serviceType     ServiceType   @relation(fields: [serviceTypeId], references: [id])
+  isOpen          Boolean       @default(true) @map("is_open")
+  currentTicketId String?       @unique @map("current_ticket_id")
+  currentTicket   QueueTicket?  @relation("CounterCurrentTicket", fields: [currentTicketId], references: [id])
+  queueTickets    QueueTicket[] @relation("TicketCounter")
+  staffUsers      User[]
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  @@index([serviceTypeId, isOpen])
+  @@map("counters")
+}
+
+model DailySequence {
+  id            String      @id @default(uuid())
+  dateKey       DateTime    @db.Date @map("date_key")
+  serviceTypeId String      @map("service_type_id")
+  serviceType   ServiceType @relation(fields: [serviceTypeId], references: [id])
+  lastNumber    Int         @default(0) @map("last_number")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  @@unique([dateKey, serviceTypeId])
+  @@map("daily_sequences")
+}
+
+model QueueTicket {
+  id               String       @id @default(uuid())
+  ticketNo         String       @map("ticket_no")
+  ticketDate       DateTime     @db.Date @map("ticket_date")
+  queueNumber      Int          @map("queue_number")
+  serviceTypeId    String       @map("service_type_id")
+  serviceType      ServiceType  @relation(fields: [serviceTypeId], references: [id])
+  counterId        String?      @map("counter_id")
+  counter          Counter?     @relation("TicketCounter", fields: [counterId], references: [id])
+  status           TicketStatus
+  clientRequestId  String?      @unique @map("client_request_id")
+  issuedAt         DateTime     @default(now()) @map("issued_at")
+  calledAt         DateTime?    @map("called_at")
+  serviceStartedAt DateTime?    @map("service_started_at")
+  serviceEndedAt   DateTime?    @map("service_ended_at")
+  createdAt        DateTime     @default(now()) @map("created_at")
+  updatedAt        DateTime     @updatedAt @map("updated_at")
+  currentAtCounter Counter?     @relation("CounterCurrentTicket")
+
+  @@index([serviceTypeId, status, issuedAt])
+  @@index([counterId, status])
+  @@index([issuedAt])
+  @@unique([ticketDate, serviceTypeId, queueNumber])
+  @@map("queue_tickets")
+}
+
+model AuditLog {
+  id        String    @id @default(uuid())
+  actorRole ActorRole @map("actor_role")
+  action    String
+  payload   Json?
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@map("audit_logs")
+}
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  fullName     String    @map("full_name")
+  role         UserRole
+  counterId    String?   @map("counter_id")
+  counter      Counter?  @relation(fields: [counterId], references: [id])
+  isActive     Boolean   @default(true) @map("is_active")
+  sessions     Session[]
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("sessions")
+}
